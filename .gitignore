@@ -3,3 +3,5 @@ __pycache__/
 .streamlit/secrets.toml
 # Reference books: large and third-party, keep local
 *.pdf
+# Test levels copied from purchased standards or customers: keep local
+profiles/

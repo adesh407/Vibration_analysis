@@ -30,6 +30,15 @@ def line(x, y, name, color=None, dash="solid"):
     )
 
 
+def fine_ticks(values):
+    """Closer axis labels for a log axis that covers less than one decade."""
+    if max(values) >= 10 * min(values):
+        return {}
+    steps = (1, 1.5, 2, 3, 4, 5, 6, 8)
+    ticks = [float(f"{m}e{n}") for n in range(-9, 7) for m in steps]
+    return {"tickvals": ticks, "ticktext": [f"{v:g}" for v in ticks]}
+
+
 def log_axes(fig):
     ticks = {"tickvals": LOG_TICKS, "ticktext": [f"{v:g}" for v in LOG_TICKS]}
     fig.update_xaxes(type="log", **ticks)
@@ -45,6 +54,9 @@ def stacked_lines(x, x_title, panels, scale="linear"):
     fig.update_xaxes(hoverformat=".4g")
     if scale == "log":
         log_axes(fig)
+        fig.update_xaxes(**fine_ticks(x))
+        for row, y in enumerate(panels.values(), start=1):
+            fig.update_yaxes(**fine_ticks(y), row=row, col=1)
     fig.update_xaxes(title_text=x_title, row=len(panels), col=1)
     fig.update_layout(showlegend=False, hovermode="x unified")
     return fig

@@ -18,6 +18,15 @@ Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*,
 
     .venv\Scripts\python -m unittest discover tests
 
+## Saved sweep profiles
+
+CSV files in the `profiles` folder appear in the "Mounting location or profile" list on the sine
+sweep tab. Git ignores the folder, so levels from purchased standards stay on your computer.
+The app's download button gives the right format. Optional first lines set the sweep rate and
+duration: `# rate: 0.5` and `# hours: 22`.
+
+An optional `profiles/_locations.csv` file is shown as a table that compares the locations.
+
 ## Add a page
 
 1. Put the formulas in `calculations/<name>.py`.

@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from calculations import iec60068, sine
+from calculations import iec60068, profile, sine
 from charts import colors, line, show, stacked_lines
 
 BLUE, ORANGE = colors()
@@ -130,33 +130,130 @@ with beats:
     with st.expander("Formula"):
         st.latex(r"f_{beat} = |f_1 - f_2|")
 
+OWN_TABLE, UPLOAD = "My own table", "Upload a CSV file"
+
+
+def choose_profile():
+    """Let the user pick, upload and edit a stepped profile.
+
+    Returns the frequencies, levels in m/s², settings from the file, and a name for the source.
+    """
+    saved = profile.saved_profiles()
+    locations = profile.location_table()
+    if locations:
+        st.write("**Test levels by mounting location**")
+        st.dataframe(locations[0], hide_index=True, width="stretch", height="content")
+        st.caption(
+            f"Source: {locations[1]}. Check the values against your own copy. A dash means "
+            "the location has no such test. Sine levels are the highest peak in the profile, and "
+            "times are per axis. Random levels are for information: this page calculates sine "
+            "tests only."
+        )
+    c1, c2 = st.columns(2)
+    source = c1.selectbox("Mounting location or profile", [*saved, OWN_TABLE, UPLOAD])
+    freqs, levels, settings = [20, 100, 500], [10, 50, 50], {}
+    if source == UPLOAD:
+        file = c2.file_uploader(
+            "Profile file",
+            type="csv",
+            help="Two columns with headings: frequency in Hz, and peak acceleration in "
+            "m/s² (or G, if the heading says G).",
+        )
+        if file is None:
+            st.info("Choose a CSV file to continue.")
+            return None
+        source = f"{file.name}_{file.file_id}"
+        data = file.getvalue()
+    elif source in saved:
+        data = saved[source].read_bytes()
+    else:
+        data = None
+        st.caption("These starting values are made up. Replace them with your own.")
+    if data is not None:
+        try:
+            freqs, levels, settings = profile.read_csv(data)
+        except ValueError as error:
+            st.error(f"This file cannot be used. {error}")
+            return None
+    if "source" in settings:
+        st.caption(f"Source: {settings['source']}. Check the values against your own copy.")
+    if not saved:
+        st.caption("No saved mounting locations are available here. Upload a file or use a table.")
+
+    column = st.column_config.NumberColumn
+    table = st.data_editor(
+        pd.DataFrame({profile.FREQUENCY: freqs, profile.LEVEL: levels}, dtype=float),
+        num_rows="dynamic",
+        hide_index=True,
+        key=f"table_{source}",
+        column_config={
+            profile.FREQUENCY: column(min_value=0.1, format="%g"),
+            profile.LEVEL: column(min_value=0.001, format="%g"),
+        },
+    ).dropna(how="all")
+    st.caption(
+        "Edit, add or delete rows, or paste from Excel. For a sudden step, use two rows with "
+        "the same frequency."
+    )
+    freqs, levels = table[profile.FREQUENCY].to_numpy(), table[profile.LEVEL].to_numpy()
+    try:
+        profile.check(freqs, levels)
+    except ValueError as error:
+        st.error(str(error))
+        return None
+    return freqs, levels, settings, source
+
+
 with sweep:
     st.write(
-        "Plan a logarithmic sine sweep: constant displacement at low frequency, then "
-        "constant acceleration above the crossover."
+        "Plan a logarithmic sine sweep. Use a single level (constant displacement, then "
+        "constant acceleration) or a stepped profile for a mounting location."
     )
-    st.info(
-        "The starting values are only an example. Take the real ones from your test "
-        "specification or a licensed copy of IEC 60068-2-6."
-    )
+    stepped = st.radio("Test level type", ["Single level", "Stepped profile"], horizontal=True)
+    stepped = stepped == "Stepped profile"
+    chosen, settings, source, fc = None, {}, "single", None
+    f_start = f_end = 0.0
+
+    if stepped:
+        chosen = choose_profile()
+        if chosen:
+            freqs, levels, settings, source = chosen
+            f_start, f_end = float(freqs[0]), float(freqs[-1])
+    else:
+        st.info(
+            "The starting values are only an example. Take the real ones from your test "
+            "specification or a licensed copy of IEC 60068-2-6."
+        )
+        c1, c2, c3, c4 = st.columns(4)
+        f_start = c1.number_input("Start frequency (Hz)", min_value=0.1, value=10.0, format="%g")
+        f_end = c2.number_input("End frequency (Hz)", min_value=0.1, value=500.0, format="%g")
+        x_mm = c3.number_input(
+            "Displacement, zero-to-peak (mm)", min_value=0.001, value=0.35, step=0.05, format="%g"
+        )
+        a_g = c4.number_input(
+            "Acceleration, zero-to-peak (G)", min_value=0.001, value=5.0, format="%g"
+        )
     c1, c2, c3, c4 = st.columns(4)
-    f_start = c1.number_input("Start frequency (Hz)", min_value=0.1, value=10.0, format="%g")
-    f_end = c2.number_input("End frequency (Hz)", min_value=0.1, value=500.0, format="%g")
-    x_mm = c3.number_input(
-        "Displacement, zero-to-peak (mm)", min_value=0.001, value=0.35, step=0.05, format="%g"
+    rate = c1.number_input(
+        "Sweep rate (octaves/min)",
+        min_value=0.01,
+        value=settings.get("rate", 1.0),
+        format="%g",
+        key=f"rate_{source}",
     )
-    a_g = c4.number_input(
-        "Acceleration, zero-to-peak (G)", min_value=0.001, value=5.0, format="%g"
+    duration_by = c2.selectbox(
+        "Duration set by",
+        ["Sweep cycles", "Hours"],
+        index=1 if "hours" in settings else 0,
+        key=f"duration_{source}",
     )
-    c1, c2, c3, c4 = st.columns(4)
-    rate = c1.number_input("Sweep rate (octaves/min)", min_value=0.01, value=1.0, format="%g")
-    duration_by = c2.selectbox("Duration set by", ["Sweep cycles", "Hours"])
     if duration_by == "Hours":
         hours = c3.number_input(
             "Hours per axis",
             min_value=0.01,
-            value=22.0,
+            value=settings.get("hours", 22.0),
             format="%g",
+            key=f"hours_{source}",
             help="ISO 16750-3 sets hours, with a sweep rate of 0.5 octaves/min or slower.",
         )
     else:
@@ -164,18 +261,39 @@ with sweep:
     axes = c4.number_input("Number of axes", min_value=1, max_value=3, value=3)
     st.caption("One sweep cycle runs from the start to the end frequency and back again.")
 
-    if f_end <= f_start:
+    if stepped and not chosen:
+        st.write("Complete the profile above to see the results.")
+    elif f_end <= f_start:
         st.error("The end frequency must be higher than the start frequency.")
     else:
-        x_peak, a_peak = x_mm / 1e3, a_g * sine.G
-        fc = sine.crossover_frequency(x_peak, a_peak)
+        if stepped:
+            f, a_level = profile.curve(freqs, levels)
+
+            def level_at(frequency):
+                return profile.level_at(freqs, levels, frequency)
+
+        else:
+            x_peak, a_peak = x_mm / 1e3, a_g * sine.G
+            fc = sine.crossover_frequency(x_peak, a_peak)
+            f = np.geomspace(f_start, f_end, 300)
+            if f_start < fc < f_end:
+                f = np.sort(np.append(f, fc))
+            a_level = sine.sweep_profile(x_peak, a_peak, f)[1]
+
+            def level_at(frequency):
+                return float(sine.sweep_profile(x_peak, a_peak, frequency)[1])
+
+        x_level = a_level / sine.angular_frequency(f) ** 2
         octaves, minutes, cycles = sine.log_sweep(f_start, f_end, rate)
         if duration_by == "Hours":
             sweeps = hours * 60 / (2 * minutes)
         per_axis = 2 * sweeps * minutes
 
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Crossover frequency", f"{fc:.4g} Hz")
+        if stepped:
+            m1.metric("Largest travel (pk-pk)", f"{2e3 * x_level.max():.4g} mm")
+        else:
+            m1.metric("Crossover frequency", f"{fc:.4g} Hz")
         m2.metric("Time per sweep cycle", f"{2 * minutes:.4g} min")
         m3.metric("Time per axis", f"{per_axis / 60:.3g} h")
         m4.metric("Total sweep time", f"{per_axis * axes / 60:.3g} h")
@@ -190,18 +308,28 @@ with sweep:
                 f"{hours:g} h per axis is about **{sweeps:.4g} sweep cycles**. Finishing the "
                 f"last one makes {whole:,} cycles, or {2 * whole * minutes / 60:.4g} h."
             )
-        if fc <= f_start:
+        if fc and fc <= f_start:
             st.write("The crossover is below the range, so acceleration controls the whole sweep.")
-        elif fc >= f_end:
+        elif fc and fc >= f_end:
             st.write("The crossover is above the range, so displacement controls the whole sweep.")
 
         st.subheader("Test level")
-        f = np.geomspace(f_start, f_end, 300)
-        if f_start < fc < f_end:
-            f = np.sort(np.append(f, fc))
-        x_level, a_level = sine.sweep_profile(x_peak, a_peak, f)
         panels = {"Acceleration (G)": a_level / sine.G, "Displacement (mm)": x_level * 1e3}
         show(stacked_lines(f, "Frequency (Hz)", panels, scale="log"), 480, "test_level")
+        if stepped:
+            st.caption(
+                "Levels between points follow a straight line on this log-log graph. Check "
+                "that your specification does the same."
+            )
+            to_save = {"rate": rate, "source": settings.get("source")}
+            if duration_by == "Hours":
+                to_save["hours"] = hours
+            st.download_button(
+                "Download this profile (CSV)",
+                profile.write_csv(freqs, levels, to_save),
+                "sweep_profile.csv",
+                "text/csv",
+            )
 
         st.subheader("Grms and fatigue cycles at resonance")
         st.write("A part is damaged mostly while the sweep passes through its resonance.")
@@ -211,14 +339,17 @@ with sweep:
         )
         q = c2.number_input("Amplification factor, Q", min_value=1.0, value=10.0, format="%g")
 
-        rows = {"Start": f_start, "End": f_end}
-        if f_start < fc < f_end:
-            rows["Crossover"] = fc
+        if stepped:
+            rows = [(f"Point {i}", *point) for i, point in enumerate(zip(freqs, levels), 1)]
+        else:
+            rows = [("Start", f_start, level_at(f_start)), ("End", f_end, level_at(f_end))]
+            if f_start < fc < f_end:
+                rows.append(("Crossover", fc, a_peak))
         if not f_start <= fn <= f_end:
             st.warning("The resonance is outside the sweep range, so the test does not excite it.")
         else:
-            rows["Resonance"] = fn
-            g_in = float(sine.sweep_profile(x_peak, a_peak, fn)[1]) / sine.G
+            rows.append(("Resonance", fn, level_at(fn)))
+            g_in = level_at(fn) / sine.G
             low, high = sine.half_power_band(fn, q)
             low, high = max(low, f_start), min(high, f_end)
             _, band_minutes, band_cycles = sine.log_sweep(low, high, rate)
@@ -237,8 +368,8 @@ with sweep:
 
         st.write("**Input level at key frequencies**")
         level_rows = []
-        for name, frequency in sorted(rows.items(), key=lambda item: item[1]):
-            x_at, a_at = sine.sweep_profile(x_peak, a_peak, frequency)
+        for name, frequency, a_at in sorted(rows, key=lambda row: row[1]):
+            x_at = a_at / sine.angular_frequency(frequency) ** 2
             level_rows.append(
                 {
                     "Point": name,
