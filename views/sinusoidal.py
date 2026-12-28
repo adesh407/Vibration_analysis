@@ -2,53 +2,17 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
 from calculations import sine
+from charts import colors, line, show, stacked_lines
 
-DARK = st.context.theme.type == "dark"
-BLUE, ORANGE = ("#338ced", "#e76624") if DARK else ("#257de0", "#f47230")
+BLUE, ORANGE = colors()
 MAX_POINTS = 20_000
-# Full numbers on log axes; Plotly's default shortens 20 and 0.2 to "2".
-LOG_TICKS = [float(f"{m}e{n}") for n in range(-9, 7) for m in (1, 2, 3, 5)]
 
 st.title("Sinusoidal vibration")
 converter, beats, sweep = st.tabs(
     ["Amplitude converter", "Beat frequency", "Sine sweep test (IEC 60068-2-6)"]
 )
-
-
-def show(fig, height, key):
-    fig.update_layout(height=height, margin={"l": 10, "r": 10, "t": 30, "b": 10})
-    st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
-
-
-def line(x, y, name, color=BLUE):
-    return go.Scatter(
-        x=x,
-        y=y,
-        name=name,
-        mode="lines",
-        line={"width": 2, "color": color, "simplify": False},
-        hovertemplate="%{y:.4g}",
-    )
-
-
-def stacked_lines(x, x_title, panels, scale="linear"):
-    """One panel per quantity, because units differ. Zooming in time or frequency is linked."""
-    fig = make_subplots(rows=len(panels), shared_xaxes=True, vertical_spacing=0.06)
-    for row, (title, y) in enumerate(panels.items(), start=1):
-        fig.add_trace(line(x, y, title), row=row, col=1)
-        fig.update_yaxes(title_text=title, row=row, col=1)
-    fig.update_xaxes(type=scale, hoverformat=".4g")
-    fig.update_yaxes(type=scale)
-    if scale == "log":
-        ticks = {"tickvals": LOG_TICKS, "ticktext": [f"{v:g}" for v in LOG_TICKS]}
-        fig.update_xaxes(**ticks)
-        fig.update_yaxes(**ticks)
-    fig.update_xaxes(title_text=x_title, row=len(panels), col=1)
-    fig.update_layout(showlegend=False, hovermode="x unified")
-    return fig
 
 
 with converter:

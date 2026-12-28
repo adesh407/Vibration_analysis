@@ -5,6 +5,7 @@ A multi-page Streamlit app of vibration calculations.
 | Page | Contents |
 |---|---|
 | Sinusoidal vibration | Displacement, velocity and acceleration conversion; time history; histogram; beat frequency; sine sweep test planning (IEC 60068-2-6) with Grms and resonance fatigue cycles |
+| Single degree of freedom | Natural frequency, damping, free vibration; isolation mount design and check |
 
 Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*, Rev D.
 

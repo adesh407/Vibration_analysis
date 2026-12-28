@@ -7,6 +7,7 @@ PAGES = {
     "": [st.Page("views/home.py", title="Home", icon="🏠", default=True)],
     "Calculations": [
         st.Page("views/sinusoidal.py", title="Sinusoidal vibration", icon="〰️"),
+        st.Page("views/sdof.py", title="Single degree of freedom", icon="⚖️"),
     ],
 }
 
