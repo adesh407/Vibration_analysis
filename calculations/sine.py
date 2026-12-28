@@ -62,3 +62,27 @@ def beat_signal(a1, f1, a2, f2, t):
     signal = a1 * np.sin(2 * np.pi * f1 * t) + a2 * np.sin(2 * np.pi * f2 * t)
     squared = a1**2 + a2**2 + 2 * a1 * a2 * np.cos(2 * np.pi * (f1 - f2) * t)
     return signal, np.sqrt(np.maximum(squared, 0))
+
+
+def crossover_frequency(x_peak, a_peak):
+    """Frequency where constant displacement meets constant acceleration (Eq. 17.3)."""
+    return math.sqrt(a_peak / x_peak) / (2 * math.pi)
+
+
+def sweep_profile(x_peak, a_peak, freq_hz):
+    """Peak displacement and acceleration when both limits apply at each frequency."""
+    w2 = (2 * np.pi * np.asarray(freq_hz, dtype=float)) ** 2
+    accel = np.minimum(w2 * x_peak, a_peak)
+    return accel / w2, accel
+
+
+def log_sweep(f1, f2, octaves_per_min):
+    """Octaves, minutes and vibration cycles for one pass from f1 to f2.
+
+    Cycles are the integral of f(t) = f1 * 2^(R*t) over the pass (Eq. 17.2).
+    """
+    if not 0 < f1 < f2 or octaves_per_min <= 0:
+        raise ValueError("Need 0 < f1 < f2 and a positive sweep rate")
+    octaves = math.log2(f2 / f1)
+    cycles = 60 * (f2 - f1) / (octaves_per_min * math.log(2))
+    return octaves, octaves / octaves_per_min, cycles

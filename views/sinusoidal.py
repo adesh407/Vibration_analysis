@@ -10,21 +10,24 @@ BLUE, ORANGE = ("#338ced", "#e76624") if DARK else ("#257de0", "#f47230")
 MAX_POINTS = 20_000
 
 st.title("Sinusoidal vibration")
-converter, beats = st.tabs(["Amplitude converter", "Beat frequency"])
+converter, beats, sweep = st.tabs(
+    ["Amplitude converter", "Beat frequency", "Sine sweep test (IEC 60068-2-6)"]
+)
 
 
-def line_chart(df, y_title):
-    """One line with a hover readout at the nearest time."""
+def line_chart(df, y_title, x="Time (ms)", scale="linear"):
+    """One line with a hover readout at the nearest x value."""
     hover = alt.selection_point(
-        nearest=True, on="pointerover", fields=["Time (ms)"], empty=False
+        nearest=True, on="pointerover", fields=[x], empty=False
     )
     base = alt.Chart(df).encode(
-        x=alt.X("Time (ms):Q"), y=alt.Y("value:Q", title=y_title)
+        x=alt.X(f"{x}:Q", scale=alt.Scale(type=scale, nice=scale == "linear")),
+        y=alt.Y("value:Q", title=y_title, scale=alt.Scale(type=scale)),
     )
     points = base.mark_point(size=80, filled=True, color=BLUE).encode(
         opacity=alt.condition(hover, alt.value(1), alt.value(0)),
         tooltip=[
-            alt.Tooltip("Time (ms):Q", format=".4g"),
+            alt.Tooltip(f"{x}:Q", format=".4g"),
             alt.Tooltip("value:Q", title=y_title, format=".4g"),
         ],
     ).add_params(hover)
@@ -157,7 +160,74 @@ with beats:
     with st.expander("Formula"):
         st.latex(r"f_{beat} = |f_1 - f_2|")
 
+with sweep:
+    st.write(
+        "Plan a logarithmic sine sweep: constant displacement at low frequency, then "
+        "constant acceleration above the crossover."
+    )
+    st.info(
+        "The starting values are only an example. Take the real ones from your test "
+        "specification or a licensed copy of IEC 60068-2-6."
+    )
+    c1, c2, c3, c4 = st.columns(4)
+    f_start = c1.number_input("Start frequency (Hz)", min_value=0.1, value=10.0, format="%g")
+    f_end = c2.number_input("End frequency (Hz)", min_value=0.1, value=500.0, format="%g")
+    x_mm = c3.number_input(
+        "Displacement, zero-to-peak (mm)", min_value=0.001, value=0.35, step=0.05, format="%g"
+    )
+    a_g = c4.number_input(
+        "Acceleration, zero-to-peak (G)", min_value=0.001, value=5.0, format="%g"
+    )
+    c1, c2, c3, _ = st.columns(4)
+    rate = c1.number_input("Sweep rate (octaves/min)", min_value=0.01, value=1.0, format="%g")
+    sweeps = c2.number_input("Sweep cycles per axis", min_value=1, value=10)
+    axes = c3.number_input("Number of axes", min_value=1, max_value=3, value=3)
+    st.caption("One sweep cycle runs from the start to the end frequency and back again.")
+
+    if f_end <= f_start:
+        st.error("The end frequency must be higher than the start frequency.")
+    else:
+        x_peak, a_peak = x_mm / 1e3, a_g * sine.G
+        fc = sine.crossover_frequency(x_peak, a_peak)
+        octaves, minutes, cycles = sine.log_sweep(f_start, f_end, rate)
+        per_axis = 2 * sweeps * minutes
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Crossover frequency", f"{fc:.4g} Hz")
+        m2.metric("Time per sweep cycle", f"{2 * minutes:.4g} min")
+        m3.metric("Time per axis", f"{per_axis / 60:.3g} h")
+        m4.metric("Total sweep time", f"{per_axis * axes / 60:.3g} h")
+        st.write(
+            f"The range covers {octaves:.3g} octaves. Each axis sees about "
+            f"{2 * sweeps * cycles:,.0f} vibration cycles in total. "
+            "Setup and resonance searches are not included in the times."
+        )
+        if fc <= f_start:
+            st.write("The crossover is below the range, so acceleration controls the whole sweep.")
+        elif fc >= f_end:
+            st.write("The crossover is above the range, so displacement controls the whole sweep.")
+
+        st.subheader("Test level")
+        f = np.geomspace(f_start, f_end, 300)
+        if f_start < fc < f_end:
+            f = np.sort(np.append(f, fc))
+        x_level, a_level = sine.sweep_profile(x_peak, a_peak, f)
+        for title, level in (
+            ("Acceleration (G)", a_level / sine.G),
+            ("Displacement (mm)", x_level * 1e3),
+        ):
+            df = pd.DataFrame({"Frequency (Hz)": f, "value": level})
+            st.altair_chart(
+                line_chart(df, title, x="Frequency (Hz)", scale="log"), width="stretch"
+            )
+
+    with st.expander("Sweep formulas"):
+        st.latex(r"f_{cross} = \frac{1}{2\pi}\sqrt{A/X}")
+        st.latex(r"\text{octaves} = \log_2(f_2/f_1), \qquad T_{cycle} = 2\,\text{octaves}/R")
+        st.latex(r"N_{cycle} = \frac{2 \times 60\,(f_2 - f_1)}{R\ln 2}")
+        st.write("X and A are zero-to-peak, and R is the sweep rate in octaves per minute.")
+
 st.caption(
     "Reference: T. Irvine, An Introduction to Shock and Vibration Response Spectra, "
-    "Rev D, Section 13."
+    "Rev D, Sections 13 and 17."
 )

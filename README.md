@@ -4,7 +4,7 @@ A multi-page Streamlit app of vibration calculations.
 
 | Page | Contents |
 |---|---|
-| Sinusoidal vibration | Displacement, velocity and acceleration conversion; time history; histogram; beat frequency |
+| Sinusoidal vibration | Displacement, velocity and acceleration conversion; time history; histogram; beat frequency; sine sweep test planning (IEC 60068-2-6) |
 
 Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*, Rev D.
 

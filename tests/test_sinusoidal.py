@@ -50,6 +50,23 @@ class FormulaTests(unittest.TestCase):
         signal, envelope = sine.beat_signal(1, 583, 0.5, 691, np.linspace(0, 0.05, 5001))
         self.assertTrue(np.all(np.abs(signal) <= envelope + 1e-9))
 
+    def test_book_crossover_example(self):  # Eq. 17.4
+        fc = sine.crossover_frequency(0.5 * sine.INCH, 12 * sine.G)
+        self.assertAlmostEqual(fc, 15.3, delta=0.05)
+        x, a = sine.sweep_profile(0.5 * sine.INCH, 12 * sine.G, [5, fc, 100])
+        np.testing.assert_allclose(x[:2], 0.5 * sine.INCH)
+        np.testing.assert_allclose(a[1:], 12 * sine.G)
+
+    def test_log_sweep(self):  # Section 17.2.3: 20 to 2000 Hz takes about 400 s
+        octaves, minutes, cycles = sine.log_sweep(20, 2000, 1)
+        self.assertAlmostEqual(minutes * 60, 400, delta=2)
+        t = np.linspace(0, minutes, 200_001)
+        f = 20 * 2**t
+        integral = np.sum((f[1:] + f[:-1]) / 2 * np.diff(t)) * 60
+        self.assertAlmostEqual(cycles / integral, 1, places=6)
+        with self.assertRaises(ValueError):
+            sine.log_sweep(100, 10, 1)
+
     def test_zero_frequency_is_rejected(self):
         with self.assertRaises(ValueError):
             sine.peak_amplitudes("Acceleration", 1, 0)
@@ -88,6 +105,18 @@ class PageTests(unittest.TestCase):
             second.set_value(value).run()
             self.assertFalse(at.exception)
             self.assertIn(message, at.info[0].value)
+
+    def test_sweep_inputs(self):
+        at = self.page()
+        self.assertEqual(self.metric(at, "Crossover frequency"), "59.57 Hz")
+        self.assertEqual(self.metric(at, "Time per sweep cycle"), "11.29 min")
+        end = self.widget(at.number_input, "End frequency (Hz)")
+        end.set_value(50.0).run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("displacement controls" in m.value for m in at.markdown))
+        end.set_value(5.0).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.error), 1)
 
 
 if __name__ == "__main__":
