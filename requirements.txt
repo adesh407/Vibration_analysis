@@ -1,4 +1,4 @@
 streamlit>=1.69,<2
-altair
+plotly>=6,<7
 numpy
 pandas

@@ -1,13 +1,16 @@
-import altair as alt
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 from calculations import sine
 
 DARK = st.context.theme.type == "dark"
 BLUE, ORANGE = ("#338ced", "#e76624") if DARK else ("#257de0", "#f47230")
 MAX_POINTS = 20_000
+# Full numbers on log axes; Plotly's default shortens 20 and 0.2 to "2".
+LOG_TICKS = [float(f"{m}e{n}") for n in range(-9, 7) for m in (1, 2, 3, 5)]
 
 st.title("Sinusoidal vibration")
 converter, beats, sweep = st.tabs(
@@ -15,23 +18,37 @@ converter, beats, sweep = st.tabs(
 )
 
 
-def line_chart(df, y_title, x="Time (ms)", scale="linear"):
-    """One line with a hover readout at the nearest x value."""
-    hover = alt.selection_point(
-        nearest=True, on="pointerover", fields=[x], empty=False
+def show(fig, height, key):
+    fig.update_layout(height=height, margin={"l": 10, "r": 10, "t": 30, "b": 10})
+    st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
+
+
+def line(x, y, name, color=BLUE):
+    return go.Scatter(
+        x=x,
+        y=y,
+        name=name,
+        mode="lines",
+        line={"width": 2, "color": color, "simplify": False},
+        hovertemplate="%{y:.4g}",
     )
-    base = alt.Chart(df).encode(
-        x=alt.X(f"{x}:Q", scale=alt.Scale(type=scale, nice=scale == "linear")),
-        y=alt.Y("value:Q", title=y_title, scale=alt.Scale(type=scale)),
-    )
-    points = base.mark_point(size=80, filled=True, color=BLUE).encode(
-        opacity=alt.condition(hover, alt.value(1), alt.value(0)),
-        tooltip=[
-            alt.Tooltip(f"{x}:Q", format=".4g"),
-            alt.Tooltip("value:Q", title=y_title, format=".4g"),
-        ],
-    ).add_params(hover)
-    return (base.mark_line(strokeWidth=2, color=BLUE) + points).properties(height=190)
+
+
+def stacked_lines(x, x_title, panels, scale="linear"):
+    """One panel per quantity, because units differ. Zooming in time or frequency is linked."""
+    fig = make_subplots(rows=len(panels), shared_xaxes=True, vertical_spacing=0.06)
+    for row, (title, y) in enumerate(panels.items(), start=1):
+        fig.add_trace(line(x, y, title), row=row, col=1)
+        fig.update_yaxes(title_text=title, row=row, col=1)
+    fig.update_xaxes(type=scale, hoverformat=".4g")
+    fig.update_yaxes(type=scale)
+    if scale == "log":
+        ticks = {"tickvals": LOG_TICKS, "ticktext": [f"{v:g}" for v in LOG_TICKS]}
+        fig.update_xaxes(**ticks)
+        fig.update_yaxes(**ticks)
+    fig.update_xaxes(title_text=x_title, row=len(panels), col=1)
+    fig.update_layout(showlegend=False, hovermode="x unified")
+    return fig
 
 
 with converter:
@@ -70,30 +87,30 @@ with converter:
     cycles = st.slider("Cycles to show", 1, 10, 2)
     t = np.linspace(0, cycles / freq, 100 * cycles + 1)
     waves = sine.waveforms(peaks["Displacement"], freq, t)
-    for q, u in (("Displacement", "mm"), ("Velocity", "mm/s"), ("Acceleration", "G")):
-        df = pd.DataFrame({"Time (ms)": t * 1e3, "value": waves[q] / sine.UNITS[q][u]})
-        st.altair_chart(line_chart(df, f"{q} ({u})"), width="stretch")
+    units = {"Displacement": "mm", "Velocity": "mm/s", "Acceleration": "G"}
+    panels = {f"{q} ({u})": waves[q] / sine.UNITS[q][u] for q, u in units.items()}
+    st.caption("Drag across a graph to zoom in. Double-click to reset.")
+    show(stacked_lines(t * 1e3, "Time (ms)", panels), 560, "time_history")
 
     st.subheader("Histogram")
     st.write("A sine spends most of its time near its peaks, which matters for fatigue.")
     edges, share = sine.sine_histogram()
-    hist = pd.DataFrame({"from": edges[:-1], "to": edges[1:], "share": share})
-    st.altair_chart(
-        alt.Chart(hist)
-        .mark_bar(color=BLUE, binSpacing=2)
-        .encode(
-            x=alt.X("from:Q", bin="binned", title="Amplitude as a fraction of peak"),
-            x2="to:Q",
-            y=alt.Y("share:Q", title="Share of time", axis=alt.Axis(format="%")),
-            tooltip=[
-                alt.Tooltip("from:Q", title="From", format=".1f"),
-                alt.Tooltip("to:Q", title="To", format=".1f"),
-                alt.Tooltip("share:Q", title="Share of time", format=".1%"),
-            ],
+    fig = go.Figure(
+        go.Bar(
+            x=(edges[:-1] + edges[1:]) / 2,
+            y=share,
+            width=np.diff(edges) * 0.95,
+            marker_color=BLUE,
+            customdata=np.column_stack([edges[:-1], edges[1:]]),
+            hovertemplate=(
+                "%{customdata[0]:.1f} to %{customdata[1]:.1f} of peak<br>"
+                "%{y:.1%} of the time<extra></extra>"
+            ),
         )
-        .properties(height=240),
-        width="stretch",
     )
+    fig.update_xaxes(title_text="Amplitude as a fraction of peak")
+    fig.update_yaxes(title_text="Share of time", tickformat=".0%")
+    show(fig, 300, "histogram")
 
     with st.expander("Formulas"):
         st.latex(r"x(t) = X\sin(\omega t), \qquad \omega = 2\pi f")
@@ -121,38 +138,20 @@ with beats:
         needed = int(duration * max(f1, f2) * 30) + 1
         t = np.linspace(0, duration, min(max(needed, 600), MAX_POINTS))
         signal, envelope = sine.beat_signal(a1, f1, a2, f2, t)
-        series = {"Envelope": envelope}
+        fig = go.Figure()
         if needed <= MAX_POINTS:
-            series = {"Combined signal": signal, "Envelope": envelope}
+            fig.add_trace(line(t * 1e3, signal, "Combined signal"))
         else:
             st.info("The beat is too slow to draw every cycle, so only the envelope is shown.")
-        df = pd.concat(
-            pd.DataFrame({"Time (ms)": t * 1e3, "Amplitude": y, "Series": name})
-            for name, y in series.items()
+        fig.add_trace(line(t * 1e3, envelope, "Envelope", ORANGE))
+        fig.update_xaxes(title_text="Time (ms)", hoverformat=".4g")
+        fig.update_yaxes(title_text="Amplitude")
+        fig.update_layout(
+            hovermode="x unified",
+            showlegend=True,
+            legend={"orientation": "h", "yanchor": "bottom", "y": 1, "x": 0},
         )
-        st.altair_chart(
-            alt.Chart(df)
-            .mark_line(strokeWidth=2)
-            .encode(
-                x="Time (ms):Q",
-                y="Amplitude:Q",
-                color=alt.Color(
-                    "Series:N",
-                    title=None,
-                    scale=alt.Scale(
-                        domain=["Combined signal", "Envelope"], range=[BLUE, ORANGE]
-                    ),
-                    legend=alt.Legend(orient="top"),
-                ),
-                tooltip=[
-                    "Series:N",
-                    alt.Tooltip("Time (ms):Q", format=".4g"),
-                    alt.Tooltip("Amplitude:Q", format=".4g"),
-                ],
-            )
-            .properties(height=340),
-            width="stretch",
-        )
+        show(fig, 400, "beat")
     st.caption(
         "The beat is a pulsing of the envelope. A Fourier transform shows peaks at the two "
         "original frequencies, not at the beat frequency."
@@ -212,14 +211,8 @@ with sweep:
         if f_start < fc < f_end:
             f = np.sort(np.append(f, fc))
         x_level, a_level = sine.sweep_profile(x_peak, a_peak, f)
-        for title, level in (
-            ("Acceleration (G)", a_level / sine.G),
-            ("Displacement (mm)", x_level * 1e3),
-        ):
-            df = pd.DataFrame({"Frequency (Hz)": f, "value": level})
-            st.altair_chart(
-                line_chart(df, title, x="Frequency (Hz)", scale="log"), width="stretch"
-            )
+        panels = {"Acceleration (G)": a_level / sine.G, "Displacement (mm)": x_level * 1e3}
+        show(stacked_lines(f, "Frequency (Hz)", panels, scale="log"), 480, "test_level")
 
         st.subheader("Grms and fatigue cycles at resonance")
         st.write("A part is damaged mostly while the sweep passes through its resonance.")

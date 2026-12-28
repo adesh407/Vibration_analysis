@@ -1,3 +1,4 @@
+import json
 import math
 import sys
 import unittest
@@ -96,6 +97,13 @@ class PageTests(unittest.TestCase):
         at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
         self.assertFalse(at.exception)
         self.assertEqual(at.title[0].value, "Vibration Analysis")
+
+    def test_graphs(self):
+        charts = [json.loads(c.proto.spec) for c in self.page().get("plotly_chart")]
+        self.assertEqual([len(c["data"]) for c in charts], [3, 1, 2, 2])
+        axes = charts[0]["layout"]
+        self.assertEqual({axes["xaxis"]["matches"], axes["xaxis2"]["matches"]}, {"x3"})
+        self.assertEqual(charts[3]["layout"]["xaxis"]["type"], "log")
 
     def test_converter_inputs(self):
         at = self.page()
