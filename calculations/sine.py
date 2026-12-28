@@ -86,3 +86,10 @@ def log_sweep(f1, f2, octaves_per_min):
     octaves = math.log2(f2 / f1)
     cycles = 60 * (f2 - f1) / (octaves_per_min * math.log(2))
     return octaves, octaves / octaves_per_min, cycles
+
+
+def half_power_band(fn, q):
+    """Half-power (-3 dB) frequencies of a lightly damped resonance; width is fn/Q (Eq. 17.5)."""
+    half = 1 / (2 * q)
+    centre = math.sqrt(1 + half**2)
+    return fn * (centre - half), fn * (centre + half)

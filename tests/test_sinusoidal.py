@@ -67,6 +67,14 @@ class FormulaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sine.log_sweep(100, 10, 1)
 
+    def test_half_power_band(self):
+        low, high = sine.half_power_band(200, 10)
+        self.assertAlmostEqual(high - low, 20)
+        self.assertAlmostEqual(low * high, 200**2)
+        _, minutes, cycles = sine.log_sweep(low, high, 1)
+        self.assertAlmostEqual(20 * cycles, 20 * 60 * 20 / math.log(2))
+        self.assertAlmostEqual(20 * minutes, 2.88, delta=0.01)
+
     def test_zero_frequency_is_rejected(self):
         with self.assertRaises(ValueError):
             sine.peak_amplitudes("Acceleration", 1, 0)
@@ -117,6 +125,20 @@ class PageTests(unittest.TestCase):
         end.set_value(5.0).run()
         self.assertFalse(at.exception)
         self.assertEqual(len(at.error), 1)
+
+    def test_resonance_inputs(self):
+        at = self.page()
+        self.assertEqual(self.metric(at, "Input at resonance"), "3.536 Grms")
+        self.assertEqual(self.metric(at, "Response at resonance"), "35.36 Grms")
+        self.assertEqual(self.metric(at, "Damaging cycles per axis"), "34,625")
+        resonance = self.widget(at.number_input, "Resonance frequency (Hz)")
+        for edge in (10.0, 500.0):  # band is cut off at the end of the sweep
+            resonance.set_value(edge).run()
+            self.assertFalse(at.exception)
+            self.assertEqual(len(at.warning), 0)
+        resonance.set_value(900.0).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.warning), 1)
 
 
 if __name__ == "__main__":

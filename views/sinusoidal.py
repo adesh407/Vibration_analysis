@@ -221,11 +221,68 @@ with sweep:
                 line_chart(df, title, x="Frequency (Hz)", scale="log"), width="stretch"
             )
 
+        st.subheader("Grms and fatigue cycles at resonance")
+        st.write("A part is damaged mostly while the sweep passes through its resonance.")
+        c1, c2, _, _ = st.columns(4)
+        fn = c1.number_input(
+            "Resonance frequency (Hz)", min_value=0.1, value=200.0, format="%g"
+        )
+        q = c2.number_input("Amplification factor, Q", min_value=1.0, value=10.0, format="%g")
+
+        rows = {"Start": f_start, "End": f_end}
+        if f_start < fc < f_end:
+            rows["Crossover"] = fc
+        if not f_start <= fn <= f_end:
+            st.warning("The resonance is outside the sweep range, so the test does not excite it.")
+        else:
+            rows["Resonance"] = fn
+            g_in = float(sine.sweep_profile(x_peak, a_peak, fn)[1]) / sine.G
+            low, high = sine.half_power_band(fn, q)
+            low, high = max(low, f_start), min(high, f_end)
+            _, band_minutes, band_cycles = sine.log_sweep(low, high, rate)
+            to_rms = 1 / sine.TO_PEAK["RMS"]
+
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Input at resonance", f"{g_in * to_rms:.4g} Grms")
+            m2.metric("Response at resonance", f"{q * g_in * to_rms:.4g} Grms")
+            m3.metric("Damaging cycles per axis", f"{2 * sweeps * band_cycles:,.0f}")
+            m4.metric("Time near resonance", f"{2 * sweeps * band_minutes:.3g} min")
+            st.write(
+                f"The response peaks at {q * g_in:.4g} G. Damaging cycles are those between "
+                f"{low:.4g} and {high:.4g} Hz, where the response is at least about 71% of "
+                "its peak."
+            )
+
+        st.write("**Input level at key frequencies**")
+        level_rows = []
+        for name, frequency in sorted(rows.items(), key=lambda item: item[1]):
+            x_at, a_at = sine.sweep_profile(x_peak, a_peak, frequency)
+            level_rows.append(
+                {
+                    "Point": name,
+                    "Frequency (Hz)": f"{frequency:.4g}",
+                    "G peak": f"{a_at / sine.G:.4g}",
+                    "Grms": f"{a_at / sine.G / sine.TO_PEAK['RMS']:.4g}",
+                    "Displacement, zero-to-peak (mm)": f"{x_at * 1e3:.4g}",
+                }
+            )
+        st.dataframe(pd.DataFrame(level_rows), hide_index=True, width="stretch")
+        st.caption(
+            "These are estimates for a single resonance that builds up fully during the sweep. "
+            "Sine Grms is not interchangeable with random vibration Grms, and predicting "
+            "failure also needs the stress and the material's S-N curve."
+        )
+
     with st.expander("Sweep formulas"):
         st.latex(r"f_{cross} = \frac{1}{2\pi}\sqrt{A/X}")
         st.latex(r"\text{octaves} = \log_2(f_2/f_1), \qquad T_{cycle} = 2\,\text{octaves}/R")
         st.latex(r"N_{cycle} = \frac{2 \times 60\,(f_2 - f_1)}{R\ln 2}")
-        st.write("X and A are zero-to-peak, and R is the sweep rate in octaves per minute.")
+        st.latex(r"G_{rms} = G_{peak}/\sqrt{2}, \qquad G_{response} = Q\,G_{input}")
+        st.latex(r"\Delta f = f_n/Q, \qquad N_{damaging} = N_{passes}\,\frac{60\,\Delta f}{R\ln 2}")
+        st.write(
+            "X and A are zero-to-peak, R is the sweep rate in octaves per minute, and one "
+            "sweep cycle is two passes."
+        )
 
 st.caption(
     "Reference: T. Irvine, An Introduction to Shock and Vibration Response Spectra, "
