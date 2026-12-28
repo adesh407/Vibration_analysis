@@ -22,7 +22,7 @@ START = {
 
 
 def show_locations():
-    locations = profile.location_table()
+    locations = profile.local_table()
     if locations:
         st.write("**Test levels by mounting location**")
         st.dataframe(locations[0], hide_index=True, width="stretch", height="content")
@@ -33,21 +33,23 @@ def show_locations():
         )
 
 
-def choose_profile(kind):
+def choose_profile(kind, locations=True):
     """Let the user pick, upload and edit a profile.
 
     Returns the frequencies, levels in SI units, settings from the file, and a name for the
     source, or None if there is no valid profile yet.
     """
-    show_locations()
+    if locations:
+        show_locations()
     saved = profile.saved_profiles(kind)
     c1, c2 = st.columns(2)
-    source = c1.selectbox("Mounting location or profile", [*saved, OWN_TABLE, UPLOAD])
+    source = c1.selectbox("Mounting location or profile", [*saved, OWN_TABLE, UPLOAD], key=f"profile_{kind.subfolder}")
     freqs, levels, note = START[kind]
     settings, data = {}, None
     if source == UPLOAD:
         file = c2.file_uploader(
             "Profile file",
+            key=f"file_{kind.subfolder}",
             type="csv",
             help=f"Two columns with headings: {profile.FREQUENCY}, and {kind.level} or "
             f"{kind.level_g}.",

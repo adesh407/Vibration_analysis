@@ -102,7 +102,7 @@ class PageTests(unittest.TestCase):
         self.widget(at.radio, "Test level type").set_value("Single level").run()
         self.assertEqual(self.metric(at, "Crossover frequency"), "59.57 Hz")
 
-    def test_location_table(self):
+    def test_local_table(self):
         text = "# source: Test, 1\nPlace,Level\n\"Engine, big\",5\nBody,\n"
         at = self.open({"_locations": text.encode("utf-8-sig")})
         table = next(d.value for d in at.dataframe if "Place" in d.value.columns)

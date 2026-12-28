@@ -7,6 +7,8 @@ A multi-page Streamlit app of vibration calculations.
 | Sinusoidal vibration | Displacement, velocity and acceleration conversion; time history; histogram; beat frequency; sine sweep test planning (IEC 60068-2-6) with Grms and resonance fatigue cycles; resonance dwell and test setup checks |
 | Single degree of freedom | Natural frequency, damping, free vibration; isolation mount design and check |
 | Random vibration | Overall Grms of a PSD; response, peaks and fatigue cycles at a resonance; response spectrum |
+| Fatigue life | Share of a part's life used by a sine sweep and a random test, from stress and S-N data |
+| Mechanical shock | Response to a shock pulse; shock response spectrum; drop estimate |
 
 Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*, Rev D.
 
@@ -29,6 +31,7 @@ duration: `# rate: 0.5` and `# hours: 22`.
 Random vibration PSDs go in `profiles/random` in the same format.
 
 An optional `profiles/_locations.csv` file is shown as a table that compares the locations.
+`profiles/_shocks.csv` does the same on the mechanical shock page.
 
 ## Add a page
 

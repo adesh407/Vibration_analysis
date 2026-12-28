@@ -39,9 +39,9 @@ def saved_profiles(kind=SINE):
     return {p.stem: p for p in sorted((FOLDER / kind.subfolder).glob("[!_]*.csv"))}
 
 
-def location_table():
-    """The local table that compares mounting locations, and its source, or None."""
-    path = FOLDER / "_locations.csv"
+def local_table(name="_locations.csv"):
+    """A comparison table from the local profiles folder, and its source, or None."""
+    path = FOLDER / name
     if not path.exists():
         return None
     text = path.read_text(encoding="utf-8-sig")

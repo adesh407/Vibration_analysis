@@ -31,8 +31,8 @@ def displacement_rms(freqs, psd):
     return psd_rms(freqs, psd, -4) / (2 * math.pi) ** 2  # Eq. 21.12
 
 
-def _segments(freqs, psd, fn, q):
-    """Fine frequency grid and input PSD per segment, with extra points at the resonance."""
+def segments(freqs, psd, fn, q):
+    """Fine frequency grid and input level per segment, with extra points at the resonance."""
     near = fn * (1 + np.sinh(np.linspace(-6, 6, 241)) / (20 * q))
     for f1, f2, y1, y2 in zip(freqs, freqs[1:], psd, psd[1:]):
         if f1 == f2:
@@ -52,7 +52,7 @@ def response(freqs, psd, fn, q):
     """
     zeta = 1 / (2 * q)
     area = area_f2 = rel = rel_f2 = 0.0
-    for f, y in _segments(freqs, psd, fn, q):
+    for f, y in segments(freqs, psd, fn, q):
         r = f / fn
         out = y * transmissibility(r, zeta) ** 2
         z = y / ((1 - r**2) ** 2 + (2 * zeta * r) ** 2)
@@ -65,7 +65,7 @@ def response(freqs, psd, fn, q):
 
 def response_curve(freqs, psd, fn, q):
     """Frequencies, input PSD and response PSD for drawing."""
-    parts = list(_segments(freqs, psd, fn, q))
+    parts = list(segments(freqs, psd, fn, q))
     f, y = (np.concatenate(column) for column in zip(*parts))
     return f, y, y * transmissibility(f / fn, 1 / (2 * q)) ** 2
 
