@@ -134,6 +134,20 @@ class PageTests(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(len(at.error), 1)
 
+    def test_duration_in_hours(self):
+        at = self.page()
+        self.widget(at.number_input, "Sweep rate (octaves/min)").set_value(0.5).run()
+        self.widget(at.selectbox, "Duration set by").select("Hours").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(self.metric(at, "Time per axis"), "22 h")
+        self.assertEqual(self.metric(at, "Total sweep time"), "66 h")
+        # 22 h = 1320 min; one cycle is 2 * log2(50) / 0.5 = 22.58 min
+        self.assertTrue(any("**58.47 sweep cycles**" in m.value for m in at.markdown))
+        # Same time as the matching number of cycles gives the same damaging cycles
+        sweeps = 1320 / (4 * math.log2(50))
+        expected = 2 * sweeps * 60 * 20 / (0.5 * math.log(2))
+        self.assertEqual(self.metric(at, "Damaging cycles per axis"), f"{expected:,.0f}")
+
     def test_resonance_inputs(self):
         at = self.page()
         self.assertEqual(self.metric(at, "Input at resonance"), "3.536 Grms")

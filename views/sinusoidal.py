@@ -1,17 +1,24 @@
+import math
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from calculations import sine
+from calculations import iec60068, sine
 from charts import colors, line, show, stacked_lines
 
 BLUE, ORANGE = colors()
 MAX_POINTS = 20_000
 
 st.title("Sinusoidal vibration")
-converter, beats, sweep = st.tabs(
-    ["Amplitude converter", "Beat frequency", "Sine sweep test (IEC 60068-2-6)"]
+converter, beats, sweep, checks = st.tabs(
+    [
+        "Amplitude converter",
+        "Beat frequency",
+        "Sine sweep test (IEC 60068-2-6)",
+        "Resonance dwell and checks",
+    ]
 )
 
 
@@ -141,10 +148,20 @@ with sweep:
     a_g = c4.number_input(
         "Acceleration, zero-to-peak (G)", min_value=0.001, value=5.0, format="%g"
     )
-    c1, c2, c3, _ = st.columns(4)
+    c1, c2, c3, c4 = st.columns(4)
     rate = c1.number_input("Sweep rate (octaves/min)", min_value=0.01, value=1.0, format="%g")
-    sweeps = c2.number_input("Sweep cycles per axis", min_value=1, value=10)
-    axes = c3.number_input("Number of axes", min_value=1, max_value=3, value=3)
+    duration_by = c2.selectbox("Duration set by", ["Sweep cycles", "Hours"])
+    if duration_by == "Hours":
+        hours = c3.number_input(
+            "Hours per axis",
+            min_value=0.01,
+            value=22.0,
+            format="%g",
+            help="ISO 16750-3 sets hours, with a sweep rate of 0.5 octaves/min or slower.",
+        )
+    else:
+        sweeps = c3.number_input("Sweep cycles per axis", min_value=1, value=10)
+    axes = c4.number_input("Number of axes", min_value=1, max_value=3, value=3)
     st.caption("One sweep cycle runs from the start to the end frequency and back again.")
 
     if f_end <= f_start:
@@ -153,6 +170,8 @@ with sweep:
         x_peak, a_peak = x_mm / 1e3, a_g * sine.G
         fc = sine.crossover_frequency(x_peak, a_peak)
         octaves, minutes, cycles = sine.log_sweep(f_start, f_end, rate)
+        if duration_by == "Hours":
+            sweeps = hours * 60 / (2 * minutes)
         per_axis = 2 * sweeps * minutes
 
         m1, m2, m3, m4 = st.columns(4)
@@ -165,6 +184,12 @@ with sweep:
             f"{2 * sweeps * cycles:,.0f} vibration cycles in total. "
             "Setup and resonance searches are not included in the times."
         )
+        if duration_by == "Hours":
+            whole = math.ceil(sweeps - 1e-9)
+            st.write(
+                f"{hours:g} h per axis is about **{sweeps:.4g} sweep cycles**. Finishing the "
+                f"last one makes {whole:,} cycles, or {2 * whole * minutes / 60:.4g} h."
+            )
         if fc <= f_start:
             st.write("The crossover is below the range, so acceleration controls the whole sweep.")
         elif fc >= f_end:
@@ -241,7 +266,191 @@ with sweep:
             "sweep cycle is two passes."
         )
 
+with checks:
+    st.write(
+        "Endurance at a critical frequency (a resonance), and checks for the test setup, "
+        "based on IEC 60068-2-6:2007."
+    )
+    c1, c2, c3, _ = st.columns(4)
+    crit = c1.number_input("Critical frequency (Hz)", min_value=0.1, value=200.0, format="%g")
+    crit_q = c2.number_input("Q at this frequency", min_value=1.0, value=10.0, format="%g")
+    level_g = c3.number_input("Test level (G peak)", min_value=0.001, value=5.0, format="%g")
+
+    st.subheader("Dwell at a fixed frequency")
+    c1, c2, _, _ = st.columns(4)
+    dwell_by = c1.selectbox("Dwell set by", ["Time", "Number of cycles"])
+    if dwell_by == "Time":
+        dwell_min = c2.number_input(
+            "Dwell time (min)",
+            min_value=0.01,
+            value=30.0,
+            format="%g",
+            help="Suggested values: 10, 30 or 90 min, or 10 h (5.3.2.1).",
+        )
+        dwell_cycles = dwell_min * 60 * crit
+    else:
+        dwell_cycles = c2.number_input(
+            "Target cycles", min_value=1.0, value=1e6, step=1e5, format="%g"
+        )
+        dwell_min = dwell_cycles / crit / 60
+    limit_hours = iec60068.MAX_CYCLES / crit / 3600
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Cycles per axis", f"{dwell_cycles:,.0f}")
+    dwell_text = f"{dwell_min / 60:.4g} h" if dwell_min >= 60 else f"{dwell_min:.4g} min"
+    m2.metric("Dwell per axis", dwell_text)
+    m3.metric("Time to reach 10⁷ cycles", f"{limit_hours:.4g} h")
+    m4.metric("Response (peak)", f"{crit_q * level_g:.4g} G")
+    if dwell_cycles > iec60068.MAX_CYCLES * (1 + 1e-9):
+        st.warning(
+            f"This is more than 10⁷ cycles, the standard's upper limit for one frequency and "
+            f"axis. A dwell of {limit_hours:.3g} h is enough."
+        )
+
+    st.subheader("Restricted sweep around the resonance")
+    st.write("Use this instead of a dwell when the resonance is unclear or drifts.")
+    c1, _, _, _ = st.columns(4)
+    crit_rate = c1.number_input(
+        "Restricted sweep rate (octaves/min)", min_value=0.01, value=1.0, format="%g"
+    )
+    low, high = iec60068.restricted_range(crit)
+    cycle_min, matching = iec60068.equivalent_restricted_sweep(
+        crit, crit_q, dwell_cycles, crit_rate
+    )
+    matching = math.ceil(matching - 1e-9)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Sweep range", f"{low:.4g}–{high:.4g} Hz")
+    m2.metric("Time per restricted cycle", f"{cycle_min:.3g} min")
+    m3.metric("Sweep cycles to match dwell", f"{matching:,}")
+    m4.metric("Restricted sweep time", f"{matching * cycle_min / 60:.3g} h")
+    st.caption(
+        "The match gives the same number of cycles near the resonance as the dwell above. "
+        "It is this app's estimate, not a rule in the standard."
+    )
+
+    st.subheader("Resonance shift after the test")
+    c1, c2, _, _ = st.columns(4)
+    before = c1.number_input("Frequency before (Hz)", min_value=0.1, value=200.0, format="%g")
+    after = c2.number_input("Frequency after (Hz)", min_value=0.1, value=199.5, format="%g")
+    shift = after - before
+    tolerance = iec60068.critical_frequency_tolerance(before)
+    both = tolerance + iec60068.critical_frequency_tolerance(after)
+    m1, m2, m3, _ = st.columns(4)
+    m1.metric("Shift", f"{shift:+.4g} Hz")
+    m2.metric("Shift in percent", f"{shift / before:+.2%}")
+    m3.metric("Measurement tolerance", f"±{tolerance:.3g} Hz")
+    if abs(shift) <= tolerance + 1e-9:
+        st.success("The shift is within the measurement tolerance.")
+    elif abs(shift) <= both + 1e-9:
+        st.warning("Borderline: errors in the two measurements could explain this. Repeat them.")
+    else:
+        st.error(
+            "The shift is more than measurement error can explain. Check the part for cracks, "
+            "loose joints or wear."
+        )
+    st.caption(
+        "Your product specification sets the allowed shift. If mass is unchanged, stiffness "
+        f"changed by about {(after / before) ** 2 - 1:+.1%}."
+    )
+
+    st.subheader("Tolerance limits")
+    check_tol = iec60068.check_point_tolerance(crit)
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Item": item,
+                    "Tolerance": f"±{tol:.0%}",
+                    "Minimum": f"{nominal * (1 - tol):.4g}",
+                    "Nominal": f"{nominal:.4g}",
+                    "Maximum": f"{nominal * (1 + tol):.4g}",
+                    "Unit": unit_name,
+                }
+                for item, tol, nominal, unit_name in (
+                    ("Level at reference point", iec60068.REFERENCE_TOLERANCE, level_g, "G peak"),
+                    ("Level at check points", check_tol, level_g, "G peak"),
+                    ("Sweep rate", iec60068.SWEEP_RATE_TOLERANCE, crit_rate, "octaves/min"),
+                    ("Dwell frequency", iec60068.FIXED_FREQUENCY_TOLERANCE, crit, "Hz"),
+                )
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+    st.subheader("Overturning moment on the shaker")
+    c1, c2, c3, c4 = st.columns(4)
+    part_mass = c1.number_input("Part mass (kg)", min_value=0.001, value=5.0, format="%g")
+    table_mass = c2.number_input(
+        "Moving mass of table and fixture (kg)", min_value=0.001, value=30.0, format="%g"
+    )
+    offset = c3.number_input("Sideways offset of CG (mm)", min_value=0.0, value=20.0, format="%g")
+    height = c4.number_input("Height of CG (mm)", min_value=0.0, value=100.0, format="%g")
+    c1, c2 = st.columns([1, 3], vertical_alignment="bottom")
+    allowed = c1.number_input(
+        "Shaker's allowed moment (N·m)", min_value=0.0, value=0.0, help="Leave 0 if unknown."
+    )
+    resonant = c2.checkbox("The part resonates in the test range (multiply by Q)")
+    accel = level_g * sine.G * (crit_q if resonant else 1)
+    vertical = iec60068.overturning_moment(part_mass, offset / 1e3, accel)
+    horizontal = iec60068.overturning_moment(part_mass, height / 1e3, accel)
+    mass_ratio = part_mass / table_mass
+    m1, m2, m3, _ = st.columns(4)
+    m1.metric("Vertical test", f"{vertical:.4g} N·m")
+    m2.metric("Horizontal test", f"{horizontal:.4g} N·m")
+    m3.metric("Mass ratio, part / table", f"{mass_ratio:.3g}")
+    worst = max(vertical, horizontal)
+    if allowed and worst > allowed:
+        st.error("The moment is more than the shaker allows. Do not run this setup.")
+    elif mass_ratio < 0.2:
+        st.success("The mass ratio is below 0.2, so the standard needs no rotation check.")
+    elif not allowed:
+        st.info("The mass ratio is 0.2 or more. Enter the shaker's allowed moment to check it.")
+    elif worst > 0.5 * allowed:
+        st.warning("The moment is over 50% of the allowed value. Measure the table's rotation.")
+    else:
+        st.success("The moment is within 50% of the allowed value.")
+    st.caption(
+        "Measure the offset from the thrust axis, and the height from the horizontal thrust "
+        "axis. The 50% rule is for a single shaker. Multiplying by Q assumes the whole part "
+        "resonates, which is the worst case."
+    )
+
+    st.subheader("Data points at the resonance")
+    c1, _, _, _ = st.columns(4)
+    points = c1.number_input("Data points per sweep", min_value=2, value=200)
+    if not f_start <= crit <= f_end or f_start == f_end:
+        st.write("The critical frequency is outside the range set on the sine sweep tab.")
+    else:
+        found = iec60068.points_in_band(crit, crit_q, f_start, f_end, points)
+        band_low, band_high = sine.half_power_band(crit, crit_q)
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("−3 dB width", f"{band_high - band_low:.4g} Hz")
+        m2.metric("Points in that width", f"{found}")
+        for column, count in ((m3, 3), (m4, 5)):
+            needed = iec60068.points_needed(crit, crit_q, f_start, f_end, count)
+            column.metric(f"Points per sweep for {count}", f"{needed:,}")
+        if found >= 5:
+            st.success("There are enough points to locate the resonance well.")
+        elif found >= 3:
+            st.info("This meets the minimum of 3 points. Five is better.")
+        else:
+            st.warning("Too few points: the resonance and Q may be wrong. Use more points.")
+        st.caption(
+            f"For one pass from {f_start:g} to {f_end:g} Hz (from the sine sweep tab), with "
+            "points evenly spaced on a log scale."
+        )
+
+    with st.expander("Dwell and check formulas"):
+        st.latex(r"N = 60\,t\,f, \qquad \text{restricted range} = 0.8f \text{ to } 1.2f")
+        st.latex(r"M_{vertical} = m\,d\,A, \qquad M_{horizontal} = m\,h\,A")
+        st.write("t is in minutes, d is the sideways offset and h the height of the CG.")
+        st.write(
+            "Clauses: dwell 5.3.2 and A.6.2; restricted sweep 3.11 and 8.3.2; shift 8.2 and "
+            "4.1.5.3; tolerances 4.1.4 to 4.1.6; moment A.2.4; data points A.3.1."
+        )
+
 st.caption(
     "Reference: T. Irvine, An Introduction to Shock and Vibration Response Spectra, "
-    "Rev D, Sections 13 and 17."
+    "Rev D, Sections 13 and 17; IEC 60068-2-6:2007."
 )
