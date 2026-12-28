@@ -8,6 +8,7 @@ PAGES = {
     "Calculations": [
         st.Page("views/sinusoidal.py", title="Sinusoidal vibration", icon="〰️"),
         st.Page("views/sdof.py", title="Single degree of freedom", icon="⚖️"),
+        st.Page("views/random_vibration.py", title="Random vibration", icon="🎲"),
     ],
 }
 

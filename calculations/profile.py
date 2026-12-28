@@ -1,4 +1,4 @@
-"""Stepped sine sweep profiles: acceleration levels at a list of frequencies.
+"""Test profiles: sine sweep levels or random vibration PSDs at a list of frequencies.
 
 Between points the level is a straight line on log-log axes. A constant displacement
 section is therefore exact when both of its end points have the same displacement.
@@ -7,6 +7,7 @@ Two points at the same frequency make a sudden step.
 import csv
 import io
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -15,13 +16,27 @@ import pandas as pd
 from calculations.sine import G
 
 FOLDER = Path(__file__).resolve().parents[1] / "profiles"  # local only, ignored by Git
-FREQUENCY, LEVEL = "Frequency (Hz)", "Acceleration (m/s² peak)"
+FREQUENCY = "Frequency (Hz)"
 SETTINGS = ("rate", "hours", "source")
 
 
-def saved_profiles():
+@dataclass(frozen=True)
+class Kind:
+    """What the second column of a profile holds."""
+
+    subfolder: str  # inside FOLDER
+    level: str  # heading, in SI units
+    level_g: str  # heading, in G units
+    g_factor: float  # multiply a level in G units by this to get SI
+
+
+SINE = Kind("", "Acceleration (m/s² peak)", "Acceleration (G peak)", G)
+RANDOM = Kind("random", "PSD ((m/s²)²/Hz)", "PSD (G²/Hz)", G**2)
+
+
+def saved_profiles(kind=SINE):
     """Names and paths of the CSV files in the local profiles folder."""
-    return {p.stem: p for p in sorted(FOLDER.glob("[!_]*.csv"))}
+    return {p.stem: p for p in sorted((FOLDER / kind.subfolder).glob("[!_]*.csv"))}
 
 
 def location_table():
@@ -35,8 +50,8 @@ def location_table():
     return table, source[1] if source else "local file"
 
 
-def read_csv(data):
-    """Return (frequencies, levels in m/s², settings) from the bytes of a CSV file."""
+def read_csv(data, kind=SINE):
+    """Return (frequencies, levels in SI units, settings) from the bytes of a CSV file."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -55,12 +70,12 @@ def read_csv(data):
     separator = next((s for s in (";", "\t") if s in lines[0]), ",")
     heading, *rows = csv.reader(lines, delimiter=separator)
     if len(heading) < 2 or re.fullmatch(r"[\d.,\s]+", heading[0]):
-        raise ValueError("The first row must have two headings: frequency and acceleration.")
-    in_g = re.search(r"\bG\b", heading[1]) and "m/s" not in heading[1]
+        raise ValueError("The first row must have two headings: frequency and level.")
+    in_g = re.search(r"\bG(rms)?(²|\^?2)?(?!\w)", heading[1]) and "m/s" not in heading[1]
     try:
         freqs, levels = np.array([[float(r[0]), float(r[1])] for r in rows]).T
     except (ValueError, IndexError):
-        raise ValueError("Every row needs a frequency and an acceleration as numbers.") from None
+        raise ValueError("Every row needs a frequency and a level as numbers.") from None
     for key in ("rate", "hours"):
         if key in settings:
             try:
@@ -69,12 +84,12 @@ def read_csv(data):
                 raise ValueError(f"The '# {key}:' line must contain a number.") from None
             if not 0.01 <= settings[key] < 1e6:
                 raise ValueError(f"The '# {key}:' value must be at least 0.01.")
-    return freqs, levels * (G if in_g else 1), settings
+    return freqs, levels * (kind.g_factor if in_g else 1), settings
 
 
-def write_csv(freqs, levels, settings):
+def write_csv(freqs, levels, settings, kind=SINE):
     lines = [f"# {k}: {settings[k]}" for k in SETTINGS if settings.get(k)]
-    lines += [f"{FREQUENCY},{LEVEL}"] + [f"{f:.10g},{a:.10g}" for f, a in zip(freqs, levels)]
+    lines += [f"{FREQUENCY},{kind.level}"] + [f"{f:.10g},{a:.10g}" for f, a in zip(freqs, levels)]
     return ("\n".join(lines) + "\n").encode("utf-8-sig")
 
 
@@ -84,9 +99,9 @@ def check(freqs, levels):
     if len(freqs) < 2:
         raise ValueError("Enter at least two points.")
     if not (np.all(np.isfinite(freqs)) and np.all(np.isfinite(levels))):
-        raise ValueError("Every row needs both a frequency and an acceleration.")
+        raise ValueError("Every row needs both a frequency and a level.")
     if np.any(freqs <= 0) or np.any(levels <= 0):
-        raise ValueError("Frequencies and accelerations must be greater than zero.")
+        raise ValueError("Frequencies and levels must be greater than zero.")
     if np.any(np.diff(freqs) < 0):
         raise ValueError("List the frequencies from lowest to highest.")
     if np.any(freqs[2:] == freqs[:-2]):
@@ -96,7 +111,7 @@ def check(freqs, levels):
 
 
 def level_at(freqs, levels, freq):
-    """Peak acceleration at one frequency. At a sudden step, the higher of the two."""
+    """Level at one frequency. At a sudden step, the higher of the two."""
     here = [a for f, a in zip(freqs, levels) if f == freq]
     if here:
         return float(max(here))

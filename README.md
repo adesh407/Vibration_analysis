@@ -6,6 +6,7 @@ A multi-page Streamlit app of vibration calculations.
 |---|---|
 | Sinusoidal vibration | Displacement, velocity and acceleration conversion; time history; histogram; beat frequency; sine sweep test planning (IEC 60068-2-6) with Grms and resonance fatigue cycles; resonance dwell and test setup checks |
 | Single degree of freedom | Natural frequency, damping, free vibration; isolation mount design and check |
+| Random vibration | Overall Grms of a PSD; response, peaks and fatigue cycles at a resonance; response spectrum |
 
 Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*, Rev D.
 
@@ -18,12 +19,14 @@ Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*,
 
     .venv\Scripts\python -m unittest discover tests
 
-## Saved sweep profiles
+## Saved test profiles
 
 CSV files in the `profiles` folder appear in the "Mounting location or profile" list on the sine
 sweep tab. Git ignores the folder, so levels from purchased standards stay on your computer.
 The app's download button gives the right format. Optional first lines set the sweep rate and
 duration: `# rate: 0.5` and `# hours: 22`.
+
+Random vibration PSDs go in `profiles/random` in the same format.
 
 An optional `profiles/_locations.csv` file is shown as a table that compares the locations.
 

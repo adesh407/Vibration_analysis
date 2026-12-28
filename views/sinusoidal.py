@@ -7,6 +7,7 @@ import streamlit as st
 
 from calculations import iec60068, profile, sine
 from charts import colors, line, show, stacked_lines
+from profile_input import choose_profile
 
 BLUE, ORANGE = colors()
 MAX_POINTS = 20_000
@@ -130,80 +131,6 @@ with beats:
     with st.expander("Formula"):
         st.latex(r"f_{beat} = |f_1 - f_2|")
 
-OWN_TABLE, UPLOAD = "My own table", "Upload a CSV file"
-
-
-def choose_profile():
-    """Let the user pick, upload and edit a stepped profile.
-
-    Returns the frequencies, levels in m/s², settings from the file, and a name for the source.
-    """
-    saved = profile.saved_profiles()
-    locations = profile.location_table()
-    if locations:
-        st.write("**Test levels by mounting location**")
-        st.dataframe(locations[0], hide_index=True, width="stretch", height="content")
-        st.caption(
-            f"Source: {locations[1]}. Check the values against your own copy. A dash means "
-            "the location has no such test. Sine levels are the highest peak in the profile, and "
-            "times are per axis. Random levels are for information: this page calculates sine "
-            "tests only."
-        )
-    c1, c2 = st.columns(2)
-    source = c1.selectbox("Mounting location or profile", [*saved, OWN_TABLE, UPLOAD])
-    freqs, levels, settings = [20, 100, 500], [10, 50, 50], {}
-    if source == UPLOAD:
-        file = c2.file_uploader(
-            "Profile file",
-            type="csv",
-            help="Two columns with headings: frequency in Hz, and peak acceleration in "
-            "m/s² (or G, if the heading says G).",
-        )
-        if file is None:
-            st.info("Choose a CSV file to continue.")
-            return None
-        source = f"{file.name}_{file.file_id}"
-        data = file.getvalue()
-    elif source in saved:
-        data = saved[source].read_bytes()
-    else:
-        data = None
-        st.caption("These starting values are made up. Replace them with your own.")
-    if data is not None:
-        try:
-            freqs, levels, settings = profile.read_csv(data)
-        except ValueError as error:
-            st.error(f"This file cannot be used. {error}")
-            return None
-    if "source" in settings:
-        st.caption(f"Source: {settings['source']}. Check the values against your own copy.")
-    if not saved:
-        st.caption("No saved mounting locations are available here. Upload a file or use a table.")
-
-    column = st.column_config.NumberColumn
-    table = st.data_editor(
-        pd.DataFrame({profile.FREQUENCY: freqs, profile.LEVEL: levels}, dtype=float),
-        num_rows="dynamic",
-        hide_index=True,
-        key=f"table_{source}",
-        column_config={
-            profile.FREQUENCY: column(min_value=0.1, format="%g"),
-            profile.LEVEL: column(min_value=0.001, format="%g"),
-        },
-    ).dropna(how="all")
-    st.caption(
-        "Edit, add or delete rows, or paste from Excel. For a sudden step, use two rows with "
-        "the same frequency."
-    )
-    freqs, levels = table[profile.FREQUENCY].to_numpy(), table[profile.LEVEL].to_numpy()
-    try:
-        profile.check(freqs, levels)
-    except ValueError as error:
-        st.error(str(error))
-        return None
-    return freqs, levels, settings, source
-
-
 with sweep:
     st.write(
         "Plan a logarithmic sine sweep. Use a single level (constant displacement, then "
@@ -215,7 +142,7 @@ with sweep:
     f_start = f_end = 0.0
 
     if stepped:
-        chosen = choose_profile()
+        chosen = choose_profile(profile.SINE)
         if chosen:
             freqs, levels, settings, source = chosen
             f_start, f_end = float(freqs[0]), float(freqs[-1])
