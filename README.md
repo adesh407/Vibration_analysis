@@ -10,6 +10,7 @@ A multi-page Streamlit app of vibration calculations.
 | Fatigue life | Share of a part's life used by a sine sweep and a random test, from stress and S-N data |
 | Mechanical shock | Response to a shock pulse; shock response spectrum; drop estimate |
 | Bearings | Defect frequencies and matching to a measured peak; rating life with vibration load |
+| Signal processing | Data cleaning, FFT settings and aliasing, and windowing, shown on simulated signals |
 
 Reference: T. Irvine, *An Introduction to Shock and Vibration Response Spectra*, Rev D.
 

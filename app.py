@@ -12,6 +12,7 @@ PAGES = {
         st.Page("views/fatigue.py", title="Fatigue life", icon="⏳"),
         st.Page("views/shock.py", title="Mechanical shock", icon="💥"),
         st.Page("views/bearing.py", title="Bearings", icon="⚙️"),
+        st.Page("views/signal_processing.py", title="Signal processing", icon="🔍"),
     ],
 }
 
