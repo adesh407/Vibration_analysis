@@ -1,15 +1,13 @@
+"""Entry point. To add a section, create views/<name>.py and list it in PAGES."""
 import streamlit as st
 
-from auth import require_login
+st.set_page_config(page_title="Vibration Analysis", page_icon="📈", layout="wide")
 
-st.set_page_config(page_title="SEDEMAC", page_icon="🔒")
+PAGES = {
+    "": [st.Page("views/home.py", title="Home", icon="🏠", default=True)],
+    "Calculations": [
+        st.Page("views/sinusoidal.py", title="Sinusoidal vibration", icon="〰️"),
+    ],
+}
 
-user = require_login()  # nothing below runs for people without access
-
-with st.sidebar:
-    st.write(user.get("name") or user["email"])
-    st.caption(user["email"])
-    st.button("Log out", on_click=st.logout)
-
-st.title(f"Welcome, {user.get('name') or user['email']}")
-st.write("Your app content goes here.")
+st.navigation(PAGES).run()

@@ -1,0 +1,94 @@
+import math
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from streamlit.testing.v1 import AppTest
+
+from calculations import sine
+
+
+class FormulaTests(unittest.TestCase):
+    def test_book_titan_example(self):  # Eq. 13.8
+        x = sine.peak_amplitudes("Acceleration", 5 * sine.G, 11)["Displacement"]
+        self.assertAlmostEqual(x / sine.INCH, 0.40, delta=0.005)
+
+    def test_book_ship_example(self):  # Eq. 13.9
+        x = sine.peak_amplitudes("Acceleration", 0.2, 0.2)["Displacement"]
+        self.assertAlmostEqual(x * 100, 12.7, delta=0.05)
+
+    def test_every_quantity_round_trips(self):
+        expected = sine.peak_amplitudes("Displacement", 0.002, 50)
+        for quantity, peak in expected.items():
+            for other, value in sine.peak_amplitudes(quantity, peak, 50).items():
+                self.assertAlmostEqual(value, expected[other])
+
+    def test_waveforms_match_peaks_rms_and_derivatives(self):
+        t = np.linspace(0, 0.1, 100_001)
+        waves = sine.waveforms(0.002, 50, t)
+        peaks = sine.peak_amplitudes("Displacement", 0.002, 50)
+        for q, wave in waves.items():
+            self.assertAlmostEqual(np.max(np.abs(wave)) / peaks[q], 1, places=5)
+            rms = math.sqrt(np.mean(wave[:-1] ** 2))
+            self.assertAlmostEqual(rms * sine.TO_PEAK["RMS"] / peaks[q], 1, places=5)
+        for a, b in (("Displacement", "Velocity"), ("Velocity", "Acceleration")):
+            error = np.gradient(waves[a], t)[1:-1] - waves[b][1:-1]
+            self.assertLess(np.max(np.abs(error)) / peaks[b], 1e-5)
+
+    def test_histogram(self):
+        _, share = sine.sine_histogram()
+        self.assertAlmostEqual(share.sum(), 1)
+        self.assertEqual(share.argmax() % (len(share) - 1), 0)  # an end bin
+
+    def test_beat(self):  # Section 13.4
+        self.assertEqual(sine.beat_frequency(583, 691), 108)
+        signal, envelope = sine.beat_signal(1, 583, 0.5, 691, np.linspace(0, 0.05, 5001))
+        self.assertTrue(np.all(np.abs(signal) <= envelope + 1e-9))
+
+    def test_zero_frequency_is_rejected(self):
+        with self.assertRaises(ValueError):
+            sine.peak_amplitudes("Acceleration", 1, 0)
+
+
+class PageTests(unittest.TestCase):
+    def page(self):
+        at = AppTest.from_file(str(ROOT / "views/sinusoidal.py"), default_timeout=20).run()
+        self.assertFalse(at.exception)
+        return at
+
+    def widget(self, widgets, label):
+        return next(w for w in widgets if w.label == label)
+
+    def metric(self, at, label):
+        return self.widget(at.metric, label).value
+
+    def test_home(self):
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.title[0].value, "Vibration Analysis")
+
+    def test_converter_inputs(self):
+        at = self.page()
+        self.assertEqual(self.metric(at, "Peak displacement"), "10.26 mm")
+        self.widget(at.selectbox, "Known quantity").select("Displacement").run()
+        self.widget(at.selectbox, "Amplitude type").select("Peak-to-peak").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(self.metric(at, "Peak displacement"), "2.5 mm")
+
+    def test_beat_edge_cases(self):
+        at = self.page()
+        self.assertEqual(self.metric(at, "Beat frequency"), "108 Hz")
+        second = self.widget(at.number_input, "Frequency 2 (Hz)")
+        for value, message in ((583.0, "no beat"), (583.01, "only the envelope")):
+            second.set_value(value).run()
+            self.assertFalse(at.exception)
+            self.assertIn(message, at.info[0].value)
+
+
+if __name__ == "__main__":
+    unittest.main()
