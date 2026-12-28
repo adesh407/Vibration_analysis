@@ -11,6 +11,7 @@ PAGES = {
         st.Page("views/random_vibration.py", title="Random vibration", icon="🎲"),
         st.Page("views/fatigue.py", title="Fatigue life", icon="⏳"),
         st.Page("views/shock.py", title="Mechanical shock", icon="💥"),
+        st.Page("views/bearing.py", title="Bearings", icon="⚙️"),
     ],
 }
 
